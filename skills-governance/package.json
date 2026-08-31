@@ -1,0 +1,16 @@
+{
+  "name": "skills-governance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Governance tool for skills across AI coding tools",
+  "bin": {
+    "skills-governance": "./bin/skills-governance.js"
+  },
+  "main": "src/cli.js",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

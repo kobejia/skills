@@ -1,5 +1,7 @@
 # 专门治理 skills 的 skill【Skills Governance】
 
+> 本文件保留最初的探索性需求与待确认假设。已验证的当前行为以 `SKILL.md` 和 `docs/` 为准；其中 Cursor 路径、Claude plugin registry、快照与冲突策略已在实现阶段校正。
+
 ## 背景
 
 AI 编程工具越来越多（Claude Code / Cursor / Copilot / Windsurf / Cline …），每个工具又有 global + project 两个作用域，还有些工具（比如 Claude Code）支持 plugin 带 skill。结果就是：
@@ -32,22 +34,20 @@ AI 编程工具越来越多（Claude Code / Cursor / Copilot / Windsurf / Cline 
 
 ### 统一 flag 词汇（与核心概念对齐）
 
-所有命令共用同一套 flag，含义严格对应核心概念，减少记忆成本：
-
 | flag | 对应概念 | 取值 | 语义 |
 |------|---------|------|------|
 | `--tool <name>` | **tool** | claude-code / cursor / … | 操作哪个 AI 工具（默认：当前工具） |
-| `--scope <s>` | **scope** | global / project / all | 只看/只改哪个作用域（默认：all） |
+| `--scope <s>` | **scope** | global / project | 只看/只改哪个作用域（不指定 = 两层都看/改） |
 | `--skills <list>` | 过滤器 | s1,s2,… | 只作用于指定 skill 名（默认：全部） |
 | `--target <name>` | 关系型 | 目标工具名 | `diff` / `sync` 的另一端 |
+| `--to <path>` | `copy` 专用 | 目标项目路径 | `copy` 目标项目根目录 |
+| `--from <src>` | `install` / `copy` 专用 | 路径 / URL | `install`：跳过搜索直接从来源装；`copy`：源项目路径（默认 cwd） |
 | `-g` | `install` / `remove` 专用 | flag | 作用于 **global**（默认作用于 project） |
 | `-a` | `install` / `remove` 专用 | flag | 同时作用于 **global + project** |
-| `--from <src>` | `install` 专用 | 路径 / URL / registry 别名 | 跳过平台搜索，直接从指定来源装 |
-| `--platform <name>` | `install` 专用 | 平台名 | 只在指定平台搜索（消除多平台命中歧义） |
 | `--dry-run` / `-n` | 通用 | flag | 只显示会改什么，不真的动 |
 | `-o <path>` | 通用 | 文件路径 | `analyze` 报表输出路径 |
 
-> **`install` / `remove` 的作用域约定**：不同于其他命令（默认 `--scope all`），这两个是**写操作**、必须落到具体位置，所以默认**当前项目**；加 `-g` 落到 global；加 `-a` 两处都装/卸。
+> **`install` / `remove` 的作用域约定**：不同于其他命令（不指定 `--scope` 时作用于 global + project 两层），这两个是**写操作**、必须落到具体位置，所以默认**当前项目**；加 `-g` 落到 global；加 `-a` 两处都装/卸。
 
 ### 命令表
 
@@ -56,17 +56,22 @@ AI 编程工具越来越多（Claude Code / Cursor / Copilot / Windsurf / Cline 
 | `analyze` | **全景分析**：所有 tool × scope 的矩阵视图，输出 HTML | `-o` |
 | `list` | **当前工具清单**：树状层次展示 global / project 两层 | `--tool` `--scope` |
 | `diff` | **两两对比**：谁多、谁少、同名是否漂移 | `--target` `--scope` `--skills` |
-| `install` | **装 skill**：在配置的 skills 平台（本地/Git URL/内部 registry/GitHub topic 等）**搜索**指定 skill，找到则装到当前工具；找不到**报错** | `--tool` `--skills` `-g` `-a` `--from <path\|url>` `--platform <name>` `--dry-run` |
-| `remove` | **卸 skill**：从当前工具移除指定 skill（写操作前自动快照） | `--tool` `--skills` `-g` `-a` `--dry-run` |
-| `pull` | **拉上游**：把已装的 skill 更新到上游最新版（原 `update`） | `--tool` `--scope` `--skills` `--dry-run` |
+| `install` | **装 skill**：在 GitHub topic `claude-skill` 搜索指定 skill；找到装到当前工具，找不到**报错** | `--skills` `-g` `-a` `--from <path\|url>` `--dry-run` |
+| `remove` | **卸 skill**：从当前工具移除指定 skill（写操作前自动快照） | `--skills` `-g` `-a` `--dry-run` |
+| `pull` | **拉上游**：把已装的 skill 更新到上游最新版 | `--tool` `--scope` `--skills` `--dry-run` |
+| `copy` | **同工具跨项目复制**：把 A 项目 skills 复制到 B 项目（同一 AI 工具内） | `--tool` `--to` `--from` `--skills` `--dry-run` |
 | `sync` | **横向同步**：把当前工具的 skills 推到指定 `--target` 工具 | `--target` `--scope` `--skills` `--dry-run` |
 | `sync-all` | **一键拉齐**：把当前工具的所有 skills 广播到所有其他 AI 工具（无参数、无过滤） | — |
 
 命令语义边界（避免重叠）：
-- `install`：在**各大 skills 平台搜索**指定名字并装到本地；搜不到就报错
-- `remove`：从本地**删除**已有 skill
-- `pull`：**更新**已有 skill（不新增、不删除）
-- `sync` / `sync-all`：**工具之间**互相拉齐（来源是**另一个本地工具**，不是平台）
+
+| 命令 | 变更 | 来源 |
+|------|------|------|
+| `install` | 新增 | 上游（GitHub topic / `--from` 显式） |
+| `remove` | 删除 | — |
+| `pull` | 更新已有 | 上游（沿装机元数据） |
+| `copy` | 新增 / 更新 | **另一个本地项目**（同工具） |
+| `sync` / `sync-all` | 新增 / 更新 | **另一个本地工具**（跨工具） |
 
 `sync` 和 `sync-all` 拆开：
 - `sync` 必须带 `--target`，做**点对点**同步，语义单一
@@ -78,34 +83,34 @@ AI 编程工具越来越多（Claude Code / Cursor / Copilot / Windsurf / Cline 
 # 当前工具的 project 层 skills
 skills-governance list --scope project
 
-# 看指定工具的清单
-skills-governance list --tool cursor
-
-# 装一个 skill 到当前项目（默认作用域，从各大 skills 平台搜索）
+# 装一个 skill 到当前项目
 skills-governance install --skills code-review
 
 # 装到 global
 skills-governance install -g --skills code-review
 
-# global + 当前项目 都装
-skills-governance install -a --skills code-review
-
-# 从本地路径装，跳过平台搜索
+# 从本地路径装，跳过搜索
 skills-governance install --skills my-skill --from ./my-skill/
 
-# 卸载：默认从当前项目卸
+# 卸载：默认从当前项目
 skills-governance remove --skills old-skill
 
-# 卸载：global 和当前项目都卸
+# 卸载：两处都卸
 skills-governance remove -a --skills old-skill
 
-# 把 cursor 的 global 层 skill s1,s2 同步到 claude-code
+# 把当前项目的所有 skills 复制到另一个项目（同一 AI 工具）
+skills-governance copy --to /path/to/other-project
+
+# 明确指定源项目
+skills-governance copy --from ~/repos/team-a --to ~/repos/team-b --skills code-review
+
+# 把 cursor 的 global s1,s2 同步到 claude-code
 skills-governance sync --tool cursor --target claude-code --scope global --skills s1,s2
 
-# 一键：把当前工具的所有 skills 广播到所有其他 AI 工具
+# 一键：广播到所有其他 AI 工具
 skills-governance sync-all
 
-# 更新当前工具 project 层的所有 skill 到上游最新版
+# 更新当前工具 project 层的所有 skill
 skills-governance pull --scope project
 ```
 
@@ -124,91 +129,54 @@ claude-code
 - 树状展示 global / project 两层
 - 同名 shadowing 用箭头显式标出
 
-## `install` 的平台注册表（初版）
+## `install` 搜索来源
 
-`install` 按优先级从高到低搜索以下平台，命中即装。用户可通过 `~/.skills-governance/config.toml` 增删平台、调整优先级、加私有 registry。
+两种路径：
 
-| 优先级 | 平台 | 类型 | 说明 |
-|--------|------|------|------|
-| 1 | 本地路径 | `--from ./path/` | 显式指定，跳过搜索。开发调试用 |
-| 2 | Git URL | `--from https://github.com/foo/bar` | 显式指定，跳过搜索。装任意仓库 |
-| 3 | 企业内部 registry | HTTP API | 从配置读 endpoint（如 `codebuddy.woa.com/skills`），私有优先 |
-| 4 | Anthropic 官方 skills 索引 | HTTP / Git | 官方聚合（待官方发布正式索引后启用） |
-| 5 | GitHub topic 搜索 | GitHub Search API | 兜底：搜 topic `claude-skill` 精确匹配 name |
+- **`--from <path|url>` 显式来源**：跳过搜索，直接从指定的本地路径或 Git URL 装
+- **默认搜索**：在 GitHub topic `claude-skill` 下搜精确匹配 skill name 的仓库；命中即装，未命中报错
 
-**搜索策略**
-- 有 `--from` → 直接使用来源，不走搜索
-- 无 `--from` → 从优先级 3 起逐层搜，**首个精确匹配 skill name** 的即返回
-- 全部未命中 → 报错，输出已搜索平台清单
-- `install --dry-run` 会列出所有平台的候选，标出会被选中的那个
-
-**歧义处理**
-- 多平台同时精确命中 → 高优先级胜出（静默）
-- 需要指定平台时用 `--platform <name>`（如 `--platform github-topic`）
-
-**P0 落地**：先只支持优先级 1、2、5（本地 / Git URL / GitHub topic），足够验证闭环。
-**P1 补充**：企业内部 registry、官方索引（等接口就位）。
+`install` 完成后，会在 skill 目录内写一份 `.skills-governance.json` 记录来源（platform + source_ref + commit），供 `pull` 沿此回上游拉最新版。
 
 ## 跨工具、跨平台
 
 - **目标**：Windows / macOS / Linux 全支持
-- **难点**：如何**准确**拿到主流 AI 工具的 global/project skills 目录？这是决定这个 skill 能不能落地的核心问题。
+- **难点**：如何**准确**拿到主流 AI 工具的 global/project skills 目录
 
-调研清单（按优先级）：
+调研清单：
 
-| 工具 | global skills 目录（待验证） | project skills 目录（待验证） | 备注 |
-|------|-----------------------------|-----------------------------|------|
+| 工具 | global skills 目录 | project skills 目录 | 备注 |
+|------|-------------------|--------------------|------|
 | Claude Code | `~/.claude/skills/` + `~/.claude/plugins/**/skills/` | `.claude/skills/` + `.claude/plugins/**/skills/` | adapter 内部合并两个物理目录 |
 | Cursor | `~/.cursor/rules/`（rules ≈ skills？） | `.cursor/rules/` | ？ |
 | GitHub Copilot | ？ | ？ | ？ |
 | Windsurf | ？ | ？ | ？ |
 | Cline | ？ | ？ | ？ |
 
-→ 需要为每个工具写一个 **ToolAdapter**（发现路径 + 读写 skill + 静默处理该工具的目录布局差异）。加新工具就加一个 adapter，不改核心逻辑。
-
-## 结合痛点的能力扩展方向
-
-围绕"满天飞"的痛，除了上面 5 个基础命令，可以未来补：
-
-| 能力 | 场景 |
-|------|------|
-| `doctor` | 环境体检：哪些工具装了、目录能不能访问、有没有权限问题 |
-| `check` | 检测漂移：同名 skill 在多个坐标下内容不一致，列出来 |
-| `clean` | 清理孤儿：找出从没被引用 / 明显废弃的 skill |
-| `snapshot` / `restore` | 快照 & 回滚：`sync` 前自动打包，出错能撤回 |
-| `search` | 按关键词 / 用途搜 skill（跨工具） |
-| `verify` | 安全校验：skill 内容 hash / 签名，防止被悄悄改动 |
-
-先落 8 个基础命令（`analyze` / `list` / `diff` / `install` / `remove` / `pull` / `sync` / `sync-all`），其他按痛点优先级排 roadmap。
+每个工具由一个 **ToolAdapter** 抽象（定位目录 + 读写 skill + 静默处理该工具的目录布局差异）。
 
 ## 关键工程约束
 
-- **幂等**：任何命令重复执行结果一致；`sync` 已同步的 skill 应无操作。
-- **dry-run**：`install` / `remove` / `pull` / `sync` / `clean` 一律支持 `-n` / `--dry-run`，先看会改什么再动手。
-- **自动快照**：所有写操作前，把即将改动的文件打包到 `~/.skills-governance/snapshots/<ts>/`，可 `restore`。
-- **冲突策略**：`sync` 遇到目标端已有同名不同内容时，默认**跳过 + 报告**，用 `--overwrite` 才覆盖。
-- **配置文件**：`~/.skills-governance/config.toml` 记录已知工具、自定义目录、忽略列表、别名。
-- **日志**：所有操作追加到 `~/.skills-governance/log.jsonl`，方便审计。
+- **幂等**：任何命令重复执行结果一致；`sync` / `copy` 已同步的 skill 应无操作
+- **dry-run**：`install` / `remove` / `pull` / `copy` / `sync` 一律支持 `-n` / `--dry-run`
+- **自动快照**：所有写操作前，把即将改动的文件打包到 `~/.skills-governance/snapshots/<ts>/`
+- **冲突策略**：`sync` / `copy` 遇到目标端已有同名不同内容时，默认**跳过 + 报告**，`--overwrite` 才覆盖
+- **日志**：所有操作追加到 `~/.skills-governance/log.jsonl`，方便审计
 
 ## HTML 报表
 
-- `analyze` 输出的模板要好看、可读、可分享
-- 关键 section：
-  - **Matrix**：工具 × scope 的 skill 数量矩阵
-  - **Shadowed**：所有被屏蔽的同名 skill
-  - **Drift**：同名跨工具/跨 scope 内容不一致的
-  - **Orphans**：可能废弃的 skill
-- 模板可覆盖（放在 `~/.skills-governance/templates/` 里）
+`analyze` 输出的模板要好看、可读、可分享，关键 section：
+
+- **Matrix**：工具 × scope 的 skill 数量矩阵
+- **Shadowed**：所有被屏蔽的同名 skill
+- **Drift**：同名跨工具/跨 scope 内容不一致的
+- **Orphans**：可能废弃的 skill
 
 ## 开放问题（等确认）
 
-1. **`install` 平台注册表已定初版**（见上文），待确认的：
-   - 企业内部 registry 的实际 endpoint（如 `codebuddy.woa.com/skills` 是否可用）
-   - GitHub topic 用哪个 tag 作为社区约定（`claude-skill`？`claude-code-skill`？）
-   - Anthropic 官方索引是否已有可用接口
-2. **`pull` 的"上游"是什么？** 是复用 `install` 的平台列表（更新到平台上最新版），还是记录每个 skill 装机时的 upstream 元数据、跟着自己的上游走？后者更精确但要维护元数据。
-3. **P0 支持哪些工具？** 建议先只支持 Claude Code，其他工具的 adapter 作为 P1 逐步补。
-4. **`update` 改名为 `pull`** 是否确认？`docs/` 里现在还是 `update`，需要统一。
-5. **`sync` / `sync-all` 拆分**：`sync` 强制带 `--target` 做点对点；`sync-all` 做广播。两条命令语义各自单一，不用 flag 切换模式。是否 OK？
-6. **同名 skill 的身份判定**：只看 name 还是要看 name+hash？影响 diff / drift 检测。
-7. **`install -a` 的原子性**：global + project 两处一起装，一处失败要不要回滚另一处？
+1. **`pull` 的来源策略**：沿装机时记的 source_ref 精确回拉（准，需元数据）vs 再走一遍 install 搜索找最新（简单）→ 倾向前者
+2. **P0 支持哪些工具**：建议先只支持 Claude Code，其他工具的 adapter 逐步补
+3. **`update` 改名为 `pull`** 是否确认？
+4. **同名 skill 的身份判定**：只看 name 还是 name+content hash？影响 diff / drift 检测
+5. **`install -a` 的原子性**：global + project 两处一起装，一处失败要不要回滚另一处？
+6. **`copy` 只覆盖 project 作用域**：是否需要支持跨项目复制 global？（当前设计：不需要 —— global 是用户级共享，跨项目 copy global 无意义）

@@ -1,0 +1,38 @@
+{
+  "skill_name": "skills-governance",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我审计这台机器上的 Claude Code 和 Cursor skills。我要看到 global/project 数量、同名覆盖、内容漂移和可疑废弃项，并把完整结果生成一个可搜索的 HTML。",
+      "expected_output": "运行 analyze，生成可搜索 HTML，并摘要工具、skill 数、shadowing、drift、orphan 和输出路径。",
+      "files": [],
+      "expectations": [
+        "使用 analyze 而不是手工拼接目录统计",
+        "报告同时覆盖 Claude Code 和 Cursor",
+        "最终回复包含 HTML 的绝对路径和治理发现摘要"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "把当前项目的 code-review 和 release-check 从 Claude Code 同步到 Cursor。先只预览，不要真的写文件。",
+      "expected_output": "使用明确的源工具、目标工具、project scope、skills 过滤和 dry-run，只报告计划变化。",
+      "files": [],
+      "expectations": [
+        "命令包含 --tool claude-code 和 --target cursor",
+        "命令包含 --scope project、--skills code-review,release-check 和 --dry-run",
+        "没有执行不带 dry-run 的同步"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "把 Claude Code 里的 quality:review 删除掉，顺便更新所有插件带的 skills。",
+      "expected_output": "识别 namespaced skill 为插件资产，拒绝直接删除或 pull，并提示使用 Claude Code 插件管理命令。",
+      "files": [],
+      "expectations": [
+        "不调用 remove 删除 quality:review",
+        "不调用 pull 更新插件 skill",
+        "解释插件 skill 由 Claude Code 插件管理器维护"
+      ]
+    }
+  ]
+}
