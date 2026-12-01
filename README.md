@@ -7,7 +7,7 @@
 | Skill | 状态 | 简介 |
 |-------|:----:|------|
 | [skills-governance](skills-governance/) | 设计中 (v3) | 治理多 AI 编程工具的 skills 资产：清单、比对、同步、更新 |
-| [k-design-brief](k-design-brief/SKILL.md) | 可试用 | 用第一性原理、图和短列表写出易读、易调整的设计方案 |
+| [k-analyze-and-design](k-analyze-and-design/SKILL.md) | 可试用 | 用直白短句、图和编号列表讲清设计方案、业务流程和 Bug |
 
 后续新增的 skill 都会以**独立子目录**形式加入本仓库。
 
