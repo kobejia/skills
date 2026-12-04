@@ -8,6 +8,7 @@
 |-------|:----:|------|
 | [skills-governance](skills-governance/) | 设计中 (v3) | 治理多 AI 编程工具的 skills 资产：清单、比对、同步、更新 |
 | [k-analyze-and-design](k-analyze-and-design/SKILL.md) | 可试用 | 用直白短句、图和编号列表讲清设计方案、业务流程和 Bug |
+| [k-git-ops](k-git-ops/SKILL.md) | 可试用 | 提交推送开发分支、合并到测试分支、发起 MR 或打标签 |
 
 后续新增的 skill 都会以**独立子目录**形式加入本仓库。
 
